@@ -113,17 +113,73 @@
         params[key] = tagged.getAttribute('data-ga-' + key.replace(/_/g, '-'));
       });
       if (tagged.hasAttribute('data-ga-location')) params.link_location = tagged.getAttribute('data-ga-location');
-    } else if (link && link.protocol === 'mailto:') {
+    } else if (link && link.hostname === 'learn.microsoft.com') {
+      if (link.pathname.indexOf('/credentials/') !== -1) {
+        name = 'certification_click';
+        params.certification_provider = 'Microsoft';
+        var article = link.closest('article');
+        var heading = article && article.querySelector('h3');
+        if (heading) params.certification_name = heading.textContent.trim().slice(0, 100);
+      } else name = 'microsoft_learn_click';
+    } else if (link && link.hostname === 'github.com') name = 'github_click';
+    else if (link && link.protocol === 'mailto:') {
       name = 'contact_click'; params.contact_method = 'email';
     } else if (link && (link.hostname === 'linkedin.com' || link.hostname.endsWith('.linkedin.com'))) name = 'linkedin_click';
     else if (event.target.closest('button.print')) name = 'profile_pdf_click';
-    if (name) track(name, params);
+    if (name) {
+      var region = event.target.closest('section[id], footer, header');
+      if (!params.link_location && region) params.link_location = region.id || region.tagName.toLowerCase();
+      track(name, params);
+    }
   });
+  // Content events: one view/read per page, only while analytics consent is granted.
+  var projects = {
+    'gestion-dispositivos-windows': ['Gestión centralizada de dispositivos Windows', 'Dispositivos', 'Intune / Autopilot'],
+    'dispositivos-uso-compartido': ['Gestión de dispositivos de uso compartido', 'Dispositivos', 'Intune'],
+    'ecosistema-digital-microsoft-365': ['Construcción de un ecosistema digital corporativo', 'Cloud', 'Microsoft 365'],
+    'automatizacion-powershell-graph': ['Automatización de la administración de sistemas', 'Automatización', 'PowerShell / Microsoft Graph'],
+    'identidades-acceso-condicional': ['Gestión de identidades y acceso condicional', 'Identidad y seguridad', 'Entra ID'],
+    'modelo-educativo-uno-a-uno': ['Implantación de un modelo educativo 1:1', 'Educación', 'Windows / Intune'],
+    'segmentacion-red-corporativa': ['Diseño y segmentación de una red corporativa', 'Redes', 'VLAN / Aruba / SonicWall']
+  };
+  var path = location.pathname.replace(/index[.]html$/, '').replace(/[/]+$/, '');
+  var project = projects[path.split('/').pop()];
+  var projectParams = project && path.indexOf('/portfolio/') === 0 ?
+    { project_name: project[0], project_category: project[1], technology: project[2] } : null;
+  var viewed = false, read = false, experienceViewed = false, visibleSeconds = 0, depth = 0;
+  function checkContent() {
+    if (!accepted || !started || document.visibilityState !== 'visible') return;
+    if (projectParams) {
+      if (!viewed) { track('project_view', projectParams); viewed = true; }
+      var main = document.querySelector('main');
+      if (main) {
+        var rect = main.getBoundingClientRect();
+        depth = Math.max(depth, Math.min(1, (window.innerHeight - rect.top) / Math.max(1, rect.height)));
+      }
+      if (!read && visibleSeconds >= 30 && depth >= 0.75) {
+        track('project_read', projectParams); read = true;
+      }
+    }
+    var experience = document.getElementById('experiencia');
+    var visible = path === '/experiencia.html';
+    if (experience) {
+      var box = experience.getBoundingClientRect();
+      visible = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) >= Math.min(box.height, innerHeight) * 0.5;
+    }
+    if (visible && !experienceViewed) { track('experience_view', {}); experienceViewed = true; }
+  }
+  window.addEventListener('scroll', checkContent, { passive: true });
+  document.addEventListener('visibilitychange', checkContent);
+  setInterval(function () {
+    if (accepted && started && document.visibilityState === 'visible' && projectParams) visibleSeconds++;
+    checkContent();
+  }, 1000);
   window.addEventListener('storage', function (event) {
     if (event.key === KEY) location.reload();
   });
   var choice = readChoice();
   applyChoice(choice ? choice.accepted : false);
+  checkContent();
   if (!choice) {
     panel.hidden = false;
     settings.setAttribute('aria-expanded', 'true');
