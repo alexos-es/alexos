@@ -86,14 +86,38 @@
     if (previousFocus) previousFocus.focus();
     if (mustReload) location.reload();
   });
+  // Central event dispatcher: only approved names and parameters, after consent.
+  var eventNames = ['cv_download', 'contact_click', 'linkedin_click', 'github_click',
+    'project_view', 'project_read', 'certification_click', 'microsoft_learn_click',
+    'experience_view', 'profile_pdf_click'];
+  var parameterNames = ['project_name', 'project_category', 'technology', 'link_location',
+    'certification_name', 'certification_provider', 'contact_method', 'cv_language'];
+  function track(name, parameters) {
+    if (!accepted || !started || eventNames.indexOf(name) === -1) return;
+    var payload = { send_to: ID, transport_type: 'beacon' };
+    parameterNames.forEach(function (key) {
+      var value = parameters && parameters[key];
+      if (typeof value === 'string' && value.length <= 100 && !value.includes('@') && !value.includes('://')) payload[key] = value;
+    });
+    gtag('event', name, payload);
+  }
   document.addEventListener('click', function (event) {
     if (!accepted || !(event.target instanceof Element)) return;
+    var tagged = event.target.closest('[data-ga-event]');
     var link = event.target.closest('a[href]');
     var name;
-    if (link && link.protocol === 'mailto:') name = 'contact_click';
-    else if (link && /(^|\.)linkedin\.com$/.test(link.hostname)) name = 'linkedin_click';
+    var params = {};
+    if (tagged) {
+      name = tagged.getAttribute('data-ga-event');
+      parameterNames.forEach(function (key) {
+        params[key] = tagged.getAttribute('data-ga-' + key.replace(/_/g, '-'));
+      });
+      if (tagged.hasAttribute('data-ga-location')) params.link_location = tagged.getAttribute('data-ga-location');
+    } else if (link && link.protocol === 'mailto:') {
+      name = 'contact_click'; params.contact_method = 'email';
+    } else if (link && (link.hostname === 'linkedin.com' || link.hostname.endsWith('.linkedin.com'))) name = 'linkedin_click';
     else if (event.target.closest('button.print')) name = 'profile_pdf_click';
-    if (name) gtag('event', name, { send_to: ID, transport_type: 'beacon' });
+    if (name) track(name, params);
   });
   window.addEventListener('storage', function (event) {
     if (event.key === KEY) location.reload();
